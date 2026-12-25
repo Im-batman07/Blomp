@@ -80,7 +80,7 @@ http.createServer(async(req,res)=>{try {
   return json(res,404,{error:'Not found'});
  }
  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);return res.end();}
- const filename=url.pathname==='/'?'index.html':url.pathname.slice(1);if(!/^[\w.-]+$/.test(filename)){res.writeHead(404);return res.end();}
+ const filename=url.pathname==='/'?'index.html':url.pathname.slice(1);if(!/^(?:models\/)?[\w.-]+$/.test(filename)){res.writeHead(404);return res.end();}
  const file=path.join(__dirname,'public',filename);if(!fs.existsSync(file)){res.writeHead(404);return res.end();}
  res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",'Referrer-Policy':'no-referrer','Cache-Control':'no-cache'});fs.createReadStream(file).pipe(res);
  }catch(err){console.error('Request failed:',err.message);if(!res.headersSent)json(res,500,{error:'Something went wrong. Please try again.'});else res.destroy();}

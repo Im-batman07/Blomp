@@ -6,3 +6,6 @@ node_modules/
 blomp-photos/
 library/
 postgres/
+
+public/models/
+public/face-api.js

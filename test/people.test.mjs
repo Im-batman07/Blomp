@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+await import('../public/people-core.js');const c=globalThis.PeopleCore;
+test('groups close embeddings but avoids assigning two faces to the same group in one photo',()=>{const groups=[{id:'1',vector:[0,0]},{id:'2',vector:[1,1]}];assert.equal(c.closest(groups,[0.1,0.1],new Set()).id,'1');assert.equal(c.closest(groups,[0.1,0.1],new Set(['1'])),null);assert.equal(c.closest(groups,[0.8,0.8],new Set()).id,'2')});
+test('finds photos containing both named people',()=>{const groups=[{name:'Me',photos:{'both.jpg':true,'me.jpg':true}},{name:'Mummy',photos:{'both.jpg':true,'mom.jpg':true}}];assert.deepEqual(c.commonPhotos(c.searchGroups(groups,'me and mummy')),['both.jpg']);assert.deepEqual(c.commonPhotos(c.searchGroups(groups,'me and unknown')),[])});

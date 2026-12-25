@@ -1,1 +1,17 @@
-{"name":"blomp-pocket","version":"1.0.0","private":true,"type":"module","scripts":{"test":"node --test","deploy":"wrangler deploy"},"devDependencies":{"wrangler":"^4.0.0"}}
+{
+  "name": "blomp-pocket",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "deploy": "wrangler deploy",
+    "build": "node scripts/prepare-assets.cjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "@vladmandic/face-api": "1.7.15"
+  }
+}
