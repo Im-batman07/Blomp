@@ -10,7 +10,7 @@ async function key(secret){if(typeof secret!=='string'||secret.length<32)throw E
 async function seal(session,secret){const iv=crypto.getRandomValues(new Uint8Array(12));const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},await key(secret),encoder.encode(JSON.stringify(session)));return to64(iv)+'.'+to64(new Uint8Array(ciphertext))}
 async function unseal(req,secret){try{const token=req.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sid='))?.slice(4);if(!token)return null;const parts=token.split('.');if(parts.length!==2)return null;const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(parts[0])},await key(secret),from64(parts[1]));const s=JSON.parse(decoder.decode(plain));return s.expires>Date.now()&&allowed(s.storage)&&typeof s.token==='string'&&typeof s.email==='string'?s:null}catch{return null}}
 const cookie=(value,maxAge)=>`sid=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
-async function upstream(url,opts){if(!allowed(url))throw Error('Unsupported Blomp endpoint');return fetch(url,{...opts,redirect:'error'})}
+async function upstream(url,opts){if(!allowed(url))throw Error('Unsupported Blomp endpoint');const response=await fetch(url,{...opts,redirect:'manual'});if(response.status>=300&&response.status<400)throw Error('Unexpected redirect from Blomp');return response}
 async function body(req){if(Number(req.headers.get('Content-Length'))>8192)throw Error('Request too large');const text=await req.text();if(text.length>8192)throw Error('Request too large');return JSON.parse(text)}
 export default {async fetch(req,env){try{
  const url=new URL(req.url);if(!url.pathname.startsWith('/api/'))return env.ASSETS.fetch(req);
