@@ -1,0 +1,6 @@
+services:
+  immich-server:
+    volumes:
+      - ./blomp-photos:/blomp:ro
+volumes:
+  pgdata:

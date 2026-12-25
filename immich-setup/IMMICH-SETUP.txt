@@ -1,0 +1,26 @@
+IMMICH + BLOMP FOR WINDOWS
+
+This is a two-app setup. Blomp Pocket uploads directly to Blomp. Immich is a separate photo app for people, smart search, albums and sharing. Immich will read a local COPY of your Blomp files; it does not connect to your Blomp account directly. Photos uploaded through Immich remain in its own local library and are NOT automatically saved to Blomp. The two apps do not have a shared login. This is not a complete Google Photos replacement or an automatic two-way sync.
+
+YOU NEED
+- A Windows PC with Docker Desktop running, rclone installed, enough RAM and free disk space for the Blomp files you copy plus Immich thumbnails/database, and a stable internet connection. Initial downloads and analysis may take a long time.
+- Docker Desktop: https://www.docker.com/products/docker-desktop/
+- rclone: https://rclone.org/install/
+- This package is not the official Immich installer; see https://docs.immich.app/overview/quick-start/ for official guidance.
+
+SETUP
+1. Install and start Docker Desktop. In this immich-setup folder, right-click Start-Immich.ps1 and choose Run with PowerShell. The script downloads the official Immich compose and environment files, makes a random local database password, and starts containers. Allow time for downloads.
+2. On this same PC open http://localhost:2283. Create an Immich admin account. This is separate from your Blomp account. Create it before making Immich accessible to other people. Do not expose the server to the public internet without securing it.
+3. Install rclone and open Command Prompt. Run `rclone config`. Choose `n` for new remote, name it `blomp-swift`, and choose `swift` for storage. Follow Blomp's instructions at https://www.blomp.com/apps/rclone/ under "The Swift way". Enter your Blomp email, password, URL https://authenticate.blomp.com/v2.0, tenant storage, and accept the other defaults as shown there. Do not send your password to anyone. rclone stores a credential in its local configuration; protect your Windows account.
+4. In this folder, right-click Copy-Blomp-Photos.ps1 and choose Run with PowerShell. Enter your Blomp email and confirm COPY. This copies your files FROM Blomp to this computer; it does not delete Blomp files. This might use very large amounts of disk space and bandwidth. It may be interrupted and run again. It copies all file types. If space is limited, do not start; ask for help selecting a smaller folder.
+5. In Immich, open Administration -> External Libraries. Create an external library for your account; add the import path `/blomp` (this is the path inside Docker, not the Windows folder). Save and start a library scan. See https://docs.immich.app/guides/external-library/ if the interface differs.
+6. Wait while Immich scans files and runs its machine-learning jobs. In Immich's People section, label detected faces and review matches. Smart Search can find concepts such as bikes; results can be imperfect. You can create albums and use Immich's sharing controls, but recipients need access to your Immich server. An address containing localhost will not work on another device.
+7. To see new files later, rerun Copy-Blomp-Photos.ps1, then start another Immich library scan. The copy command never removes local files when they are removed on Blomp, so deleted Blomp items may still appear locally. This is deliberately not two-way sync.
+
+TROUBLESHOOTING
+- Leave Docker Desktop running while using Immich. This Windows PC must be running for the server to work.
+- If Docker is not running, start it and retry Start-Immich.ps1.
+- If PowerShell refuses to run the script, open PowerShell in this folder and run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-Immich.ps1
+- The Blomp snapshot is mounted read-only in Immich: deleting an external photo there cannot delete the original on Blomp. Keep backups of your original photos AND your Immich database.
+- Immich's library and database are local. Ensure there is enough free disk space. See https://docs.immich.app/install/requirements/.
+- This setup has not been tested against your own Blomp account, Docker Desktop installation, or real photos. Test with a small subset first if possible.
