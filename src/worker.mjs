@@ -42,6 +42,18 @@ export default {async fetch(req,env){try{
  if(req.method==='POST'&&url.pathname==='/api/folder'){
   const {name}=await body(req);if(!validName(name)||!name.endsWith('/'))return json(400,{error:'Invalid folder name.'});const r=await upstream(objectURL(s,name),{method:'PUT',headers:{...auth,'Content-Type':'application/directory','If-None-Match':'*'},body:''});if(r.status===412)return json(409,{error:'A folder with this name already exists.'});return r.ok?json(200,{ok:true}):json(502,{error:'Could not create folder.'});
  }
+ if(req.method==='POST'&&url.pathname==='/api/duplicates/delete'){
+  const {name,keep,etag}=await body(req);const tag=typeof etag==='string'?etag.toLowerCase():'';
+  if(!validName(name)||!validName(keep)||name===keep||name.endsWith('/')||keep.endsWith('/')||name.startsWith('.blomp-pocket-segments/')||keep.startsWith('.blomp-pocket-segments/')||!/^[a-f0-9]{32}$/.test(tag))return json(400,{error:'Invalid duplicate selection.'});
+  const [candidate,retained]=await Promise.all([upstream(objectURL(s,name),{method:'HEAD',headers:auth}),upstream(objectURL(s,keep),{method:'HEAD',headers:auth})]);
+  const simple=r=>r.ok&&(r.headers.get('x-static-large-object')||'').toLowerCase()!=='true'&&!r.headers.has('x-object-manifest');
+  const objectTag=r=>(r.headers.get('etag')||'').replace(/^"|"$/g,'').toLowerCase();
+  const n=candidate.headers.get('content-length'),k=retained.headers.get('content-length');
+  if(!simple(candidate)||!simple(retained)||n===null||k===null||n!==k||objectTag(candidate)!==tag||objectTag(retained)!==tag)return json(409,{error:'The files changed or could not be verified. Nothing was deleted.'});
+  const r=await upstream(objectURL(s,name),{method:'DELETE',headers:{...auth,'If-Match':'"'+tag+'"'}});
+  if(r.status===412||r.status===404)return json(409,{error:'The file changed or no longer exists. Nothing was deleted.'});
+  return r.ok?json(200,{ok:true}):json(502,{error:'Blomp could not delete the duplicate.'});
+ }
  if(req.method==='POST'&&url.pathname==='/api/delete/check'){
   const {name}=await body(req);if(!validName(name)||name.startsWith('.blomp-pocket-segments/'))return json(400,{error:'Invalid file name.'});if(name.endsWith('/'))return json(200,{ok:true});const check=await upstream(objectURL(s,name),{method:'HEAD',headers:auth});if(!check.ok)return json(502,{error:'Could not check this item in Blomp.'});if((check.headers.get('x-static-large-object')||'').toLowerCase()==='true')return json(409,{error:'Large ZIP deletion is temporarily unavailable while the cleanup problem is investigated. Your ZIP has not been deleted by this request.'});return json(200,{ok:true});
  }
