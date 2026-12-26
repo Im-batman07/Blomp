@@ -84,7 +84,7 @@
  e('upload-complete-close').onclick=()=>e('upload-complete').close();
  let session=null;
  // A modest number of parallel requests keeps the connection busy without a bandwidth cap.
- const concurrency=6;
+ const concurrency=12;
  function updateSession(s){
   const elapsed=(Date.now()-s.started)/1000,rate=elapsed>0?s.doneBytes/elapsed:0,left=rate>0?Math.max(0,Math.ceil((s.totalBytes-s.doneBytes)/rate)):0;
   s.bar.value=s.totalBytes?Math.min(100,s.doneBytes/s.totalBytes*100):0;
@@ -97,7 +97,7 @@
   const detail=document.createElement('small'),dummy={querySelector:()=>detail};
   try{
    for(let attempt=0;;attempt++){
-    try{if(file.size>maxSimple){if(!file.name.toLowerCase().endsWith('.zip'))throw Error('Files over 95 MiB must be ZIP archives.');await uploadZip(file,destination,dummy,s.controller.signal,report)}else{const uploadId=crypto.randomUUID();await retry(()=>upload(file,destination,dummy,'',uploadId,s.controller.signal,report),detail,'file upload',s.controller.signal)}break}
+    try{if(file.size>maxSimple){if(!file.name.toLowerCase().endsWith('.zip'))throw Error('Files over 95 MiB must be ZIP archives.');await uploadZip(file,destination,dummy,s.controller.signal,report)}else{const uploadId=crypto.randomUUID();let attempts=0;await retry(()=>upload(file,destination,dummy,'',uploadId,s.controller.signal,report,attempts++>0),detail,'file upload',s.controller.signal)}break}
     catch(err){if(err.status!==409||attempt>=100||s.controller.signal.aborted)throw err;destination=DuplicateCore.copyName(original,s.used);report(0)}
    }
    report(file.size);s.success++;s.uploaded.push({file,original,destination});
