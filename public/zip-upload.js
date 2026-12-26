@@ -56,13 +56,16 @@
     const root=e('duplicate-results');root.replaceChildren();const candidates=new Map();
     for(const m of matches){if(!candidates.has(m.uploaded))candidates.set(m.uploaded,[]);candidates.get(m.uploaded).push(m)}
     const controls=[];
-    for(const [name,pairs] of [...candidates].slice(0,200)){
+    for(const [name,pairs] of candidates){
      const match=pairs.find(m=>/^[a-f0-9]{32}$/.test(m.etag)&&m.etag===m.uploadedTag),row=document.createElement('div');row.className='duplicate-row';
      const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.disabled=!match||local;label.append(check,document.createTextNode(' Delete copy: '+name));row.append(label);
      const detail=document.createElement('small');detail.textContent=match?'Keep: '+match.existing+' · matching storage checksum':'Not selectable: same name and size do not confirm identical content.';row.append(detail);root.append(row);
      if(match){controls.push({check,match});check.onchange=()=>{e('duplicate-delete-selected').disabled=!controls.some(x=>x.check.checked)}}
     }
-    e('duplicate-delete-selected').disabled=true;e('duplicate-status').textContent='Select copies to delete. Matching storage checksums are required; files with only matching names and sizes cannot be selected. Deletion may be permanent. '+(candidates.size>200?'Showing the first 200 files.':'')+(local?' Duplicate deletion is only available on the Cloudflare app.':'');
+    e('duplicate-delete-selected').disabled=true;e('duplicate-status').textContent='Select copies to delete. Matching storage checksums are required; files with only matching names and sizes cannot be selected. Deletion may be permanent. Select all keeps at least one matching file.'+(local?' Duplicate deletion is only available on the Cloudflare app.':'');
+    e('duplicate-select-all').disabled=local||!controls.length;e('duplicate-select-none').disabled=!controls.length;
+    e('duplicate-select-all').onclick=()=>{const selected=new Set(),kept=new Set();for(const {check,match} of controls){const eligible=!check.disabled&&!selected.has(match.existing)&&!kept.has(match.uploaded);check.checked=eligible;if(eligible){selected.add(match.uploaded);kept.add(match.existing)}}e('duplicate-delete-selected').disabled=!controls.some(x=>x.check.checked)};
+    e('duplicate-select-none').onclick=()=>{for(const {check} of controls)check.checked=false;e('duplicate-delete-selected').disabled=true};
     e('duplicate-delete-selected').onclick=async()=>{
      const chosen=controls.filter(x=>x.check.checked).map(x=>x.match),selected=new Set(chosen.map(x=>x.uploaded));if(!chosen.length||deleting||window.blompUploading)return;
      if(chosen.some(x=>selected.has(x.existing))){e('duplicate-status').textContent='Keep at least one unselected matching file for each selected copy.';return}
@@ -106,7 +109,7 @@
   updateSession(s);
  }
  async function finish(s){
-  if(session!==s||s.finishing)return;s.finishing=true;session=null;window.blompUploading=false;e('stop-upload').disabled=true;e('logout').disabled=false;
+  if(session!==s||s.finishing)return;s.finishing=true;session=null;window.blompUploading=false;window.dispatchEvent(new Event('blomp-upload-idle'));e('stop-upload').disabled=true;e('logout').disabled=false;
   updateSession(s);if(s.errors.length)s.info.textContent+=' · '+s.errors.slice(0,3).join('; ')+(s.errors.length>3?' …':'');
   const stopped=s.controller.signal.aborted,summary=`${s.success} of ${s.entries.length} files uploaded${s.failed?'; '+s.failed+' failed':''}${stopped?' (stopped)':''}.`;
   message(summary);e('upload-complete-title').textContent=stopped?'Upload stopped':s.failed?'Upload finished with errors':'Upload complete';e('upload-complete-message').textContent=summary+(s.errors.length?' '+s.errors.slice(0,3).join('; ')+(s.errors.length>3?' …':''):'');
@@ -124,7 +127,7 @@
  function createSession(){
   const root=e('upload-list');root.replaceChildren();const row=document.createElement('div');row.className='upload-row';const info=document.createElement('small'),bar=document.createElement('progress');bar.max=100;bar.value=0;row.append(info,bar);root.append(row);
   const s={scanId:++scanGeneration,controller:new AbortController(),entries:[],used:new Set(),uploaded:[],errors:[],info,bar,active:0,next:0,success:0,failed:0,totalBytes:0,doneBytes:0,started:Date.now(),finishing:false};
-  s.completion=new Promise(resolve=>{s.resolve=resolve});window.blompUploading=true;e('logout').disabled=true;e('uploads').classList.remove('hidden');e('duplicate-summary').classList.add('hidden');e('duplicate-view').classList.add('hidden');e('duplicate-delete-open').classList.add('hidden');e('stop-upload').disabled=false;
+  s.completion=new Promise(resolve=>{s.resolve=resolve});window.blompUploading=true;window.dispatchEvent(new Event('blomp-upload-start'));e('logout').disabled=true;e('uploads').classList.remove('hidden');e('duplicate-summary').classList.add('hidden');e('duplicate-view').classList.add('hidden');e('duplicate-delete-open').classList.add('hidden');e('stop-upload').disabled=false;
   e('stop-upload').onclick=()=>{s.controller.abort();e('stop-upload').disabled=true;message('Stopping uploads. Check Blomp to see whether active files finished.');pump(s)};return s;
  }
  e('upload-start').onclick=()=>{
