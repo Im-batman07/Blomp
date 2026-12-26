@@ -104,7 +104,7 @@
  e('duplicate-scan').onclick=()=>{if(window.blompUploading||deleting){message('Wait for the current upload or deletion to finish before scanning.');return}const id=++scanGeneration;e('uploads').classList.remove('hidden');e('duplicate-summary').classList.remove('hidden');e('duplicate-summary').textContent='Scanning storage…';e('duplicate-view').classList.add('hidden');e('duplicate-delete-open').classList.add('hidden');findDuplicates(null,id)};
  e('duplicate-close').onclick=()=>e('duplicate-dialog').close();
  e('upload-complete-close').onclick=()=>e('upload-complete').close();
- let session=null;
+ let session=null,restoring=false;
  async function checkpoint(s,entries,initial=false){
   if(!s.recovery)return;
   try{if(initial){await window.UploadJournal.start(s.account,s.id,entries);s.journalInitialized=true}else await window.UploadJournal.save(s.account,s.id,entries)}
@@ -112,23 +112,33 @@
  }
 
  async function restoreUpload(){
-  const account=e('account').textContent.trim().toLowerCase();if(!account||!window.UploadJournal||session)return;
+  const account=e('account').textContent.trim().toLowerCase();if(!account||!window.UploadJournal||session||restoring)return;restoring=true;
   try{const saved=await window.UploadJournal.load(account);if(!saved||session||!saved.entries.length)return;if(saved.entries.some(x=>!x.handle)){message('Saved upload cannot be reopened. Please select the files again.');return}
    const s=createSession();session=s;s.id=saved.id;s.account=account;s.recovery=true;s.journalInitialized=true;s.restored=true;s.pauseState='paused';s.pausedAt=Date.now();s.entries=saved.entries.map(x=>({...x,file:{name:x.name,size:x.size,lastModified:x.modified},status:x.status==='done'||x.status==='failed'?x.status:'waiting',ready:true,attempts:Math.max(1,x.attempts||0)}));
    s.next=0;s.used=new Set(s.entries.map(x=>x.destination).filter(Boolean));s.totalBytes=s.entries.reduce((n,x)=>n+x.file.size,0);s.success=s.entries.filter(x=>x.status==='done').length;s.failed=s.entries.filter(x=>x.status==='failed').length;s.skipped=s.entries.filter(x=>x.status==='done'&&x.skipped).length;s.doneBytes=s.entries.reduce((n,x)=>n+(x.status==='done'?x.file.size:(x.zip?.start?Math.min(x.file.size,x.zip.etags.length*x.zip.start.partSize):0)),0);
    s.rateBase=s.doneBytes;for(const x of s.entries){x.loaded=x.status==='done'?x.file.size:(x.zip?.start?Math.min(x.file.size,x.zip.etags.length*x.zip.start.partSize):0);if(x.status==='done'&&x.created)s.uploaded.push({file:x.file,original:x.target+x.path,destination:x.destination,mode:x.mode,root:x.path.includes('/')?x.target+x.path.split('/')[0]+'/':null})}
-   e('stop-upload').textContent='Start uploads';e('upload-recovery-status').textContent='Recovered after refresh. File access may need your permission.';schedulePending(s);updateSession(s);message('Previous upload restored in paused state. Press Start uploads and allow file access if asked.');
-  }catch(err){message('Could not restore the upload: '+err.message)}
+   e('stop-upload').textContent='Start uploads';e('upload-recovery-status').textContent='Recovered after refresh. File access may need your permission.';schedulePending(s);updateSession(s);await resumeSession(s,false);
+  }catch(err){message('Could not restore the upload: '+err.message)}finally{restoring=false}
  }
- async function reopenFiles(s){
+ async function reopenFiles(s,interactive=true){
   const pending=s.entries.filter(x=>x.status!=='done'&&x.status!=='failed'),completed=s.entries.filter(x=>x.status==='done'&&x.created&&x.mode==='merge'),permissions=new Set();
   for(const entry of [...pending,...completed]){const optional=entry.status==='done',h=entry.handle,permissionHandle=entry.permissionHandle||h,key=entry.permissionKey||entry.path;if(!h||!permissionHandle){if(optional)continue;throw Error('Select the original files again.')}
-   try{if(!permissions.has(key)){let permission=await permissionHandle.queryPermission({mode:'read'});if(permission!=='granted'&&!optional)permission=await permissionHandle.requestPermission({mode:'read'});if(permission!=='granted'){if(optional)continue;throw Error('File access was not granted.')}permissions.add(key)}
+   try{if(!permissions.has(key)){let permission=await permissionHandle.queryPermission({mode:'read'});if(permission!=='granted'&&!optional){if(!interactive)throw Error('Press Start uploads to grant file access.');permission=await permissionHandle.requestPermission({mode:'read'})}if(permission!=='granted'){if(optional)continue;throw Error('File access was not granted.')}permissions.add(key)}
     const f=await h.getFile();if(f.size!==entry.file.size||f.lastModified!==entry.file.lastModified){if(optional)continue;throw Error('A selected file changed: '+entry.path)}entry.file=f;if(optional){const uploaded=s.uploaded.find(x=>x.destination===entry.destination);if(uploaded)uploaded.file=f}
    }catch(err){if(!optional)throw err}
   }s.restored=false
  }
 
+ async function resumeSession(s,interactive){
+  if(session!==s||s.cancelled||s.reopening)return;s.reopening=true;const toggle=e('stop-upload');toggle.disabled=true;
+  try{
+   if(s.restored){message('Reopening original files…');await reopenFiles(s,interactive)}
+   if(session!==s||s.cancelled)return;
+   if(s.recovery){await checkpoint(s,s.entries,!s.journalInitialized);for(const item of s.entries)item.ready=true;e('upload-recovery-status').textContent='Refresh recovery is enabled. File access may be requested.'}
+   if(session!==s||s.cancelled)return;s.pausedMs+=Date.now()-s.pausedAt;s.pauseState='running';s.controller=new AbortController();toggle.textContent='Stop uploads';message('Uploads resumed.');updateSession(s);pump(s);
+  }catch(err){if(session===s&&!s.cancelled){toggle.textContent='Start uploads';message('Cannot resume: '+err.message);e('upload-recovery-status').textContent=err.message}}
+  finally{s.reopening=false;if(session===s&&!s.cancelled)toggle.disabled=false}
+ }
  window.addEventListener('app-signed-in',restoreUpload);if(e('account').textContent.trim()&&typeof window.UploadJournal?.load==='function')restoreUpload();
  // A modest number of parallel requests keeps the connection busy without a bandwidth cap.
  const concurrency=12;
@@ -137,6 +147,9 @@
   e('queue-summary').textContent='Upload queue · '+batches.size+' upload'+(batches.size===1?'':'s');for(const g of groups.values()){const row=document.createElement('div');row.className='queue-item';row.textContent='Upload '+g.batch+' · '+g.name+' · '+g.waiting+' waiting · '+g.active+' uploading · '+g.done+' complete'+(g.failed?' · '+g.failed+' failed':'');root.append(row)}
  }
  function schedulePending(s){if(s.queueTimer)return;s.queueTimer=setTimeout(()=>{s.queueTimer=null;if(s.scanId===scanGeneration)renderPending(s)},250)}
+ function showActive(s){
+  const paths=[...s.activeEntries].map(entry=>entry.destination||entry.target+entry.path),first=paths.slice(0,3);e('upload-current').textContent=paths.length?'Uploading: '+first.join(' · ')+(paths.length>3?' · +'+(paths.length-3)+' more':''):'';
+ }
  function updateSession(s){
   const now=Date.now(),paused=s.pauseState!=='running',elapsed=(now-s.started-s.pausedMs-(paused?now-s.pausedAt:0))/1000,rate=elapsed>0?Math.max(0,s.doneBytes-(s.rateBase||0))/elapsed:0,left=rate>0?Math.max(0,Math.ceil((s.totalBytes-s.doneBytes)/rate)):0;
   s.bar.value=s.totalBytes?Math.min(100,s.doneBytes/s.totalBytes*100):0;
@@ -164,7 +177,7 @@
      if(entry.mode==='merge'){
       const {item,etag}=await existingFile(entry.destination);if(Number(item.bytes)===file.size&&await sameContent(file,entry.destination,etag,s.controller.signal)){report(file.size);entry.status='done';entry.skipped=true;await checkpoint(s,[entry]);s.success++;s.skipped=(s.skipped||0)+1;schedulePending(s);updateSession(s);return}
      }
-     entry.destination=DuplicateCore.copyName(original,s.used);entry.uploadId=crypto.randomUUID();entry.attempts=0;entry.zip=null;report(0);await checkpoint(s,[entry])
+     entry.destination=DuplicateCore.copyName(original,s.used);showActive(s);entry.uploadId=crypto.randomUUID();entry.attempts=0;entry.zip=null;report(0);await checkpoint(s,[entry])
     }
    }
    report(file.size);entry.status='done';entry.created=true;await checkpoint(s,[entry]);s.success++;s.uploaded.push({file,original,destination:entry.destination,mode:entry.mode,root:entry.path.includes('/')?entry.target+entry.path.split('/')[0]+'/':null});
@@ -188,7 +201,7 @@
   }finally{window.removeEventListener('blomp-upload-start',abortCleanup)}
  }
  async function finish(s){
-  if(session!==s||s.finishing)return;s.finishing=true;session=null;if(s.recovery)try{await window.UploadJournal.clear(s.account,s.id)}catch{}window.blompUploading=false;window.dispatchEvent(new Event('blomp-upload-idle'));e('stop-upload').disabled=true;e('cancel-upload').classList.add('hidden');e('upload-recovery-status').textContent='';e('logout').disabled=false;
+  if(session!==s||s.finishing)return;s.finishing=true;session=null;if(s.recovery)try{await window.UploadJournal.clear(s.account,s.id)}catch{}window.blompUploading=false;window.dispatchEvent(new Event('blomp-upload-idle'));e('stop-upload').disabled=true;e('cancel-upload').classList.add('hidden');e('upload-recovery-status').textContent='';e('upload-current').textContent='';e('logout').disabled=false;
   updateSession(s);if(s.errors.length)s.info.textContent+=' · '+s.errors.slice(0,3).join('; ')+(s.errors.length>3?' …':'');
   const summary=`${s.success} of ${s.entries.length} files uploaded${s.failed?'; '+s.failed+' failed':''}${s.cancelled?' (cancelled)':''}.`;
   message(summary);e('upload-complete-title').textContent=s.cancelled?'Upload cancelled':s.failed?'Upload finished with errors':'Upload complete';e('upload-complete-message').textContent=summary+(s.errors.length?' '+s.errors.slice(0,3).join('; ')+(s.errors.length>3?' …':''):'');
@@ -205,16 +218,16 @@
   while(s.next<s.entries.length&&s.entries[s.next].ready!==false){const entry=s.entries[s.next++];if(entry.status!=='done'&&entry.status!=='failed')s.retryQueue.push(entry)}
   while(s.active<concurrency&&s.retryQueue.length){
    const i=s.retryQueue.findIndex(x=>!s.inflightNames.has(x.target+x.path));if(i<0)break;
-   const entry=s.retryQueue.splice(i,1)[0],lock=entry.target+entry.path;s.inflightNames.add(lock);s.active++;
-   transfer(s,entry).finally(()=>{s.inflightNames.delete(lock);s.active--;pump(s)});
+   const entry=s.retryQueue.splice(i,1)[0],lock=entry.target+entry.path;s.inflightNames.add(lock);s.activeEntries.add(entry);s.active++;showActive(s);
+   transfer(s,entry).finally(()=>{s.inflightNames.delete(lock);s.activeEntries.delete(entry);s.active--;showActive(s);pump(s)});
   }
   if(s.active===0&&!s.retryQueue.length&&s.next===s.entries.length)finish(s);
  }
  function createSession(){
   const root=e('upload-list');root.replaceChildren();const row=document.createElement('div');row.className='upload-row';const info=document.createElement('small'),bar=document.createElement('progress');bar.max=100;bar.value=0;row.append(info,bar);root.append(row);
-  const s={id:crypto.randomUUID(),account:e('account').textContent.trim().toLowerCase(),recovery:false,journalInitialized:false,restored:false,scanId:++scanGeneration,controller:new AbortController(),entries:[],retryQueue:[],inflightNames:new Set(),used:new Set(),uploaded:[],errors:[],info,bar,active:0,next:0,success:0,failed:0,totalBytes:0,doneBytes:0,started:Date.now(),pausedAt:0,pausedMs:0,pauseState:'running',cancelled:false,finishing:false};
+  const s={id:crypto.randomUUID(),account:e('account').textContent.trim().toLowerCase(),recovery:false,journalInitialized:false,restored:false,scanId:++scanGeneration,controller:new AbortController(),entries:[],retryQueue:[],inflightNames:new Set(),activeEntries:new Set(),used:new Set(),uploaded:[],errors:[],info,bar,active:0,next:0,success:0,failed:0,totalBytes:0,doneBytes:0,started:Date.now(),pausedAt:0,pausedMs:0,pauseState:'running',cancelled:false,finishing:false};
   s.completion=new Promise(resolve=>{s.resolve=resolve});window.blompUploading=true;window.dispatchEvent(new Event('blomp-upload-start'));e('logout').disabled=true;e('uploads').classList.remove('hidden');e('duplicate-summary').classList.add('hidden');e('duplicate-view').classList.add('hidden');e('duplicate-delete-open').classList.add('hidden');const toggle=e('stop-upload');toggle.disabled=false;toggle.textContent='Stop uploads';e('cancel-upload').classList.remove('hidden');
-  toggle.onclick=async()=>{if(session!==s||s.cancelled)return;if(s.pauseState==='running'){s.pauseState='pausing';s.pausedAt=Date.now();toggle.disabled=true;toggle.textContent='Pausing…';s.controller.abort();message('Pausing uploads…');pump(s)}else if(s.pauseState==='paused'){if(s.restored){toggle.disabled=true;try{message('Reopening original files…');await reopenFiles(s)}catch(err){message('Cannot resume: '+err.message);toggle.disabled=false;return}toggle.disabled=false}if(s.recovery){toggle.disabled=true;try{await checkpoint(s,s.entries,!s.journalInitialized);for(const item of s.entries)item.ready=true;e('upload-recovery-status').textContent='Refresh recovery is enabled. File access may be requested.'}catch(err){message(err.message);toggle.disabled=false;return}toggle.disabled=false}s.pausedMs+=Date.now()-s.pausedAt;s.pauseState='running';s.controller=new AbortController();toggle.textContent='Stop uploads';message('Uploads resumed.');updateSession(s);pump(s)}};
+  toggle.onclick=async()=>{if(session!==s||s.cancelled)return;if(s.pauseState==='running'){s.pauseState='pausing';s.pausedAt=Date.now();toggle.disabled=true;toggle.textContent='Pausing…';s.controller.abort();message('Pausing uploads…');pump(s)}else if(s.pauseState==='paused'){await resumeSession(s,true)}};
   e('cancel-upload').onclick=()=>{if(session!==s||s.cancelled||!confirm('Cancel all remaining uploads? Completed files stay in Blomp; active files may already have been saved.'))return;s.cancelled=true;s.controller.abort();toggle.disabled=true;e('cancel-upload').disabled=true;message('Cancelling remaining uploads…');pump(s)};e('cancel-upload').disabled=false;return s;
  }
  e('upload-start').onclick=async()=>{
