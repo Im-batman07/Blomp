@@ -31,7 +31,7 @@ export default {async fetch(req,env){try{
  const auth={'X-Auth-Token':s.token};
  if(req.method==='GET'&&url.pathname==='/api/session')return json(200,{email:s.email});
  if(req.method==='GET'&&url.pathname==='/api/files'){
-  const prefix=url.searchParams.get('prefix')||'',marker=url.searchParams.get('marker')||'';if(prefix&&!validName(prefix))return json(400,{error:'Invalid folder.'});const q=new URLSearchParams({format:'json',limit:String(PAGE)});if(prefix)q.set('prefix',prefix);if(marker)q.set('marker',marker);if(url.searchParams.get('recursive')!=='1')q.set('delimiter','/');const r=await upstream(objectURL(s)+'?'+q,{headers:auth});if(r.status===204)return json(200,{items:[]});if(!r.ok)return json(502,{error:'Could not list files from Blomp.'});return json(200,{items:await r.json()});
+  const prefix=url.searchParams.get('prefix')||'',marker=url.searchParams.get('marker')||'';if(prefix&&!validName(prefix))return json(400,{error:'Invalid folder.'});const requested=Number(url.searchParams.get('limit'));const limit=Number.isInteger(requested)&&requested>=1?Math.min(requested,200):PAGE;const q=new URLSearchParams({format:'json',limit:String(limit)});if(prefix)q.set('prefix',prefix);if(marker)q.set('marker',marker);if(url.searchParams.get('recursive')!=='1')q.set('delimiter','/');const r=await upstream(objectURL(s)+'?'+q,{headers:auth});if(r.status===204)return json(200,{items:[]});if(!r.ok)return json(502,{error:'Could not list files from Blomp.'});return json(200,{items:await r.json()});
  }
  if(req.method==='GET'&&url.pathname==='/api/usage'){
   let r=await upstream(s.storage,{method:'HEAD',headers:auth}),used=r.ok?r.headers.get('x-account-bytes-used'):null,quota=r.ok?r.headers.get('x-account-meta-quota-bytes'):null,scope='account';if(used===null){r=await upstream(objectURL(s),{method:'HEAD',headers:auth});used=r.ok?r.headers.get('x-container-bytes-used'):null;scope='container'}if(used===null)return json(502,{error:'Blomp did not return storage usage.'});return json(200,{used,quota,scope});
@@ -64,3 +64,4 @@ export default {async fetch(req,env){try{
  return json(404,{error:'Not found.'});
  }catch(e){if(e instanceof RequestError)return json(e.status,{error:e.message});if(e?.name==='TimeoutError'||e?.name==='AbortError')return json(504,{error:'Blomp took too long to respond. Please try again.'});console.error('Blomp request failed');return json(502,{error:'Connection failed. Please try again.'})}}
 };
+
