@@ -34,11 +34,11 @@ test('reports authentication timeouts and serves protective asset headers',async
 });
 
 test('replacement checks version and refuses large-object manifests',async()=>{
- let put,large=false,version='0123456789abcdef0123456789abcdef';
- globalThis.fetch=async(target,options={})=>{const url=new URL(target),method=options.method||'GET';if(url.hostname==='authenticate.blomp.com')return Response.json({access:{token:{id:'test-token',expires:'2099-01-01T00:00:00Z'},serviceCatalog:[{type:'object-store',endpoints:[{publicURL:'https://storage.blomp.com/v1/AUTH_test'}]}]}});if(method==='HEAD')return new Response(null,{headers:{etag:'"'+version+'"',...(large?{'x-static-large-object':'True'}:{})}});if(method==='PUT'){put=options;return new Response(null,{status:201})}throw Error('unexpected request')};
+ let put,large=false,dynamic=false,version='0123456789abcdef0123456789abcdef';
+ globalThis.fetch=async(target,options={})=>{const url=new URL(target),method=options.method||'GET';if(url.hostname==='authenticate.blomp.com')return Response.json({access:{token:{id:'test-token',expires:'2099-01-01T00:00:00Z'},serviceCatalog:[{type:'object-store',endpoints:[{publicURL:'https://storage.blomp.com/v1/AUTH_test'}]}]}});if(method==='HEAD')return new Response(null,{headers:{etag:'"'+version+'"',...(large?{'x-static-large-object':'True'}:{}),...(dynamic?{'x-object-manifest':'container/segments/'}:{})}});if(method==='PUT'){put=options;return new Response(null,{status:201})}throw Error('unexpected request')};
  try{let r=await worker.fetch(req('/api/login',{method:'POST',body:JSON.stringify({email:'test@example.com',password:'test'})}),env);const cookie=r.headers.get('set-cookie').split(';')[0],upload=etag=>worker.fetch(req('/api/upload?name=photo.jpg',{method:'PUT',headers:{Cookie:cookie,'X-Replace-ETag':etag,'Content-Type':'image/jpeg'},body:'new image'}),env);
  r=await upload('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');assert.equal(r.status,409);assert.equal(put,undefined);
  large=true;r=await upload(version);assert.equal(r.status,409);assert.equal(put,undefined);
- large=false;r=await upload(version);assert.equal(r.status,200);assert.equal(put.headers['If-Match'],'"'+version+'"');
+ large=false;dynamic=true;r=await upload(version);assert.equal(r.status,409);assert.equal(put,undefined);dynamic=false;r=await upload(version);assert.equal(r.status,200);assert.equal(put.headers['If-Match'],'"'+version+'"');
  }finally{globalThis.fetch=oldFetch}
 });
