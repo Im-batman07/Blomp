@@ -10,7 +10,7 @@ Before using the deployed app, add the Worker secret `SESSION_SECRET` with a ran
 
 Cloudflare receives credentials and file data during relay. Protect your Cloudflare account and deployment; deploy only to a host you trust. The source repository is public and must never contain credentials, tokens, files, or `.env` secrets. The People feature runs face analysis on the device in your browser; it does not send photos to an external AI service. This app does not implement personal sharing or object recognition.
 
-Cloudflare plan request-size limits apply. The current UI limits non-ZIP uploads to **95 MiB per file**; ZIP archives can use the chunked upload described below. Uploads cannot resume after interruption. Keep the page open; after an interruption, check Blomp before retrying. Uploads use `If-None-Match: *` to request protection from overwrites. Storage quota can be entered manually when Blomp does not report it. The app is a work in progress, and the actual account integration should be tested using disposable files before relying on it.
+Cloudflare plan request-size limits apply. The current UI limits non-ZIP uploads to **95 MiB per file**; ZIP archives can use the chunked upload described below. While the page stays open, temporary connection failures are retried with backoff. Completed files stay uploaded; the interrupted ordinary file is sent again. Large ZIPs resume at the last completed 32 MiB part, and only the interrupted part is resent. Closing or refreshing the page loses upload progress, and an expired session stops the upload. If the app cannot confirm an upload after an interruption, check Blomp before retrying. Uploads use `If-None-Match: *` to request protection from overwrites. Storage quota can be entered manually when Blomp does not report it. The app is a work in progress, and the actual account integration should be tested using disposable files before relying on it.
 
 ## Local Node.js version
 
@@ -32,7 +32,7 @@ The Cloudflare build must run `npm run build` before `npx wrangler deploy`. `npm
 
 ## Large ZIP upload
 
-The upload picker saves a selected ZIP itself into the current Blomp folder. ZIPs up to 20 GiB are uploaded in 32 MiB pieces and assembled as a Swift static large object. Keep the browser open until completion; the upload cannot resume after closing or refreshing, and incomplete parts may remain in `.blomp-pocket-segments` and count against storage. Do not delete this folder or the parts: completed ZIPs depend on them. Deleting large ZIPs from this app is disabled until safe cleanup is supported. Uploading still requires time and network bandwidth. Background extraction is not yet implemented. Do not remove the original ZIP until you verify the Blomp copy.
+The upload picker saves a selected ZIP itself into the current Blomp folder. ZIPs up to 20 GiB are uploaded in 32 MiB pieces and assembled as a Swift static large object. Keep the browser open until completion; interrupted uploads retry from the last completed part, but cannot resume after closing or refreshing, and incomplete parts may remain in `.blomp-pocket-segments` and count against storage. Do not delete this folder or the parts: completed ZIPs depend on them. Deleting large ZIPs from this app is disabled until safe cleanup is supported. Uploading still requires time and network bandwidth. Background extraction is not yet implemented. Do not remove the original ZIP until you verify the Blomp copy.
 
 ## Preview and People downloads
 
