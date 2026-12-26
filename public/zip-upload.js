@@ -26,7 +26,7 @@
  let scanGeneration=0;
  const idle=()=>new Promise(resolve=>{if('requestIdleCallback' in window)window.requestIdleCallback(resolve,{timeout:2000});else setTimeout(resolve,1000)});
  async function findDuplicates(uploaded,scanId){
-  if(!uploaded.length)return;
+  if(uploaded&&!uploaded.length)return;
   try{
    await idle();if(scanId!==scanGeneration||window.blompUploading)return;
    let marker='',all=[];
@@ -34,18 +34,23 @@
     if(scanId!==scanGeneration||window.blompUploading)return;
     const q=new URLSearchParams({recursive:'1',limit:'200'});if(marker)q.set('marker',marker);
     const page=(await api('/api/files?'+q)).items;if(!Array.isArray(page))throw Error('Could not read file list');
-    all.push(...page);const next=page.length===200?(page.at(-1).name||page.at(-1).subdir):'';
+    all.push(...page);if(!uploaded)e('duplicate-summary').textContent='Scanning storage… '+all.length+' items checked.';const next=page.length===200?(page.at(-1).name||page.at(-1).subdir):'';
     if(next&&next===marker)throw Error('File listing did not advance');marker=next;
     if(marker)await idle();
    }while(marker);
    if(scanId!==scanGeneration||window.blompUploading)return;
    const catalog=DuplicateCore.index(all),matches=[],byPath=new Map(all.filter(x=>x.name).map(x=>[x.name,x]));
-   for(const entry of uploaded){
-    const candidates=catalog.names.get(DuplicateCore.basename(entry.original))||[];
-    for(const item of candidates)if(item.name!==entry.destination&&Number(item.bytes)===entry.file.size)matches.push({uploaded:entry.destination,existing:item.name,etag:String(item.hash||'').replace(/^\"|\"$/g,'').toLowerCase(),uploadedTag:String(byPath.get(entry.destination)?.hash||'').replace(/^\"|\"$/g,'').toLowerCase()});
+   if(uploaded){
+    for(const entry of uploaded){
+     const candidates=catalog.names.get(DuplicateCore.basename(entry.original))||[];
+     for(const item of candidates)if(item.name!==entry.destination&&Number(item.bytes)===entry.file.size)matches.push({uploaded:entry.destination,existing:item.name,etag:String(item.hash||'').replace(/^"|"$/g,'').toLowerCase(),uploadedTag:String(byPath.get(entry.destination)?.hash||'').replace(/^"|"$/g,'').toLowerCase()});
+    }
+   }else{
+    const groups=new Map();for(const item of all){if(!item.name||item.name.endsWith('/')||item.name.startsWith('.blomp-pocket-segments/'))continue;const tag=String(item.hash||'').replace(/^"|"$/g,'').toLowerCase(),bytes=Number(item.bytes);if(!/^[a-f0-9]{32}$/.test(tag)||!Number.isSafeInteger(bytes)||bytes<0)continue;const key=tag+':'+bytes;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item.name)}
+    for(const [key,names] of groups)if(names.length>1){const tag=key.split(':')[0];for(const name of names.slice(1))matches.push({uploaded:name,existing:names[0],etag:tag,uploadedTag:tag})}
    }
    const status=e('duplicate-summary');status.classList.remove('hidden');
-   status.textContent=matches.length?matches.length+' possible duplicate match(es) found by name and size. No files were deleted.':'Duplicate check complete: no matching names and sizes found.';
+   status.textContent=matches.length?matches.length+(uploaded?' possible duplicate match(es) found by name and size.':' duplicate match(es) found by storage checksum.')+' No files were deleted.':uploaded?'Duplicate check complete: no matching names and sizes found.':'Scan complete: no matching storage checksums found.';
    const button=e('duplicate-view'),deleteOpen=e('duplicate-delete-open');button.classList.toggle('hidden',!matches.length);deleteOpen.classList.toggle('hidden',!matches.length);
    const openReview=()=>{
     const root=e('duplicate-results');root.replaceChildren();const candidates=new Map();
@@ -53,15 +58,15 @@
     const controls=[];
     for(const [name,pairs] of [...candidates].slice(0,200)){
      const match=pairs.find(m=>/^[a-f0-9]{32}$/.test(m.etag)&&m.etag===m.uploadedTag),row=document.createElement('div');row.className='duplicate-row';
-     const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.disabled=!match||local;label.append(check,document.createTextNode(' Delete uploaded copy: '+name));row.append(label);
+     const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.disabled=!match||local;label.append(check,document.createTextNode(' Delete copy: '+name));row.append(label);
      const detail=document.createElement('small');detail.textContent=match?'Keep: '+match.existing+' · matching storage checksum':'Not selectable: same name and size do not confirm identical content.';row.append(detail);root.append(row);
      if(match){controls.push({check,match});check.onchange=()=>{e('duplicate-delete-selected').disabled=!controls.some(x=>x.check.checked)}}
     }
-    e('duplicate-delete-selected').disabled=true;e('duplicate-status').textContent='Select uploaded copies to delete. Matching storage checksums are required; files with only matching names and sizes cannot be selected. Deletion may be permanent. '+(candidates.size>200?'Showing the first 200 files.':'')+(local?' Duplicate deletion is only available on the Cloudflare app.':'');
+    e('duplicate-delete-selected').disabled=true;e('duplicate-status').textContent='Select copies to delete. Matching storage checksums are required; files with only matching names and sizes cannot be selected. Deletion may be permanent. '+(candidates.size>200?'Showing the first 200 files.':'')+(local?' Duplicate deletion is only available on the Cloudflare app.':'');
     e('duplicate-delete-selected').onclick=async()=>{
      const chosen=controls.filter(x=>x.check.checked).map(x=>x.match),selected=new Set(chosen.map(x=>x.uploaded));if(!chosen.length||deleting||window.blompUploading)return;
      if(chosen.some(x=>selected.has(x.existing))){e('duplicate-status').textContent='Keep at least one unselected matching file for each selected copy.';return}
-     if(!confirm('Permanently delete '+chosen.length+' selected uploaded copies? Files may not be recoverable. The listed matching files will be kept.'))return;
+     if(!confirm('Permanently delete '+chosen.length+' selected copies? Files may not be recoverable. The listed matching files will be kept.'))return;
      deleting=true;let stopped=false,done=0;const stop=e('stop-delete'),box=e('delete-progress'),ring=e('delete-ring'),status=e('delete-status');e('duplicate-dialog').close();e('upload-open').disabled=true;e('logout').disabled=true;box.classList.remove('hidden');stop.disabled=false;stop.onclick=()=>{stopped=true;stop.disabled=true;status.textContent='Stopping after the current request…'};
      const removed=new Set();try{
       for(const item of chosen){if(stopped)break;status.textContent=`Deleting ${done} of ${chosen.length} selected copies…`;await post('/api/duplicates/delete',{name:item.uploaded,keep:item.existing,etag:item.etag});removed.add(item.uploaded);done++;const percent=Math.round(done/chosen.length*100);ring.textContent=percent+'%';ring.style.setProperty('--progress',percent+'%');ring.setAttribute('aria-valuenow',String(percent))}
@@ -74,6 +79,7 @@
    button.onclick=openReview;deleteOpen.onclick=openReview;
   }catch(err){if(scanId===scanGeneration&&!window.blompUploading){const status=e('duplicate-summary');status.classList.remove('hidden');status.textContent='Duplicate check could not finish: '+err.message}}
  }
+ e('duplicate-scan').onclick=()=>{if(window.blompUploading||deleting){message('Wait for the current upload or deletion to finish before scanning.');return}const id=++scanGeneration;e('uploads').classList.remove('hidden');e('duplicate-summary').classList.remove('hidden');e('duplicate-summary').textContent='Scanning storage…';e('duplicate-view').classList.add('hidden');e('duplicate-delete-open').classList.add('hidden');findDuplicates(null,id)};
  e('duplicate-close').onclick=()=>e('duplicate-dialog').close();
  e('upload-complete-close').onclick=()=>e('upload-complete').close();
  let session=null;
