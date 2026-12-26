@@ -51,6 +51,7 @@
   }catch(err){if(scanId===scanGeneration&&!window.blompUploading){const status=e('duplicate-summary');status.classList.remove('hidden');status.textContent='Duplicate check could not finish: '+err.message}}
  }
  e('duplicate-close').onclick=()=>e('duplicate-dialog').close();
+ e('upload-complete-close').onclick=()=>e('upload-complete').close();
  e('upload-start').onclick=async()=>{
   if(!queue.length||window.blompUploading||window.blompScanning)return;
   const scanId=++scanGeneration,target=view==='files'?prefix:'',chosen=queue;queue=[];
@@ -70,6 +71,6 @@
     report(file.size);success++;uploaded.push({file,original:target+path,destination});BlompPreviews.prime(file,destination);
    }catch(err){failed++;errors.push(path+': '+(controller.signal.aborted?'Stopped; check whether it was saved':err.message));}update();}}
   try{await Promise.all(Array.from({length:Math.min(3,chosen.length)},()=>run()))}
-  finally{e('stop-upload').disabled=true;window.blompUploading=false;e('upload-open').disabled=false;e('logout').disabled=false;update();if(errors.length){info.textContent+=' · '+errors.slice(0,3).join('; ')+(errors.length>3?' …':'');}message(`${success} of ${chosen.length} files uploaded${failed?'; '+failed+' failed':''}${controller.signal.aborted?' (stopped)':''}.`);await refresh();usage();if(success)window.dispatchEvent(new Event('blomp-upload-complete'));findDuplicates(uploaded,scanId)}
+  finally{e('stop-upload').disabled=true;window.blompUploading=false;e('upload-open').disabled=false;e('logout').disabled=false;update();if(errors.length){info.textContent+=' · '+errors.slice(0,3).join('; ')+(errors.length>3?' …':'');}const stopped=controller.signal.aborted,summary=`${success} of ${chosen.length} files uploaded${failed?'; '+failed+' failed':''}${stopped?' (stopped)':''}.`;message(summary);e('upload-complete-title').textContent=stopped?'Upload stopped':failed?'Upload finished with errors':'Upload complete';e('upload-complete-message').textContent=summary+(errors.length?' '+errors.slice(0,3).join('; ')+(errors.length>3?' …':''):'');e('upload-complete').showModal();await refresh();usage();if(success)window.dispatchEvent(new Event('blomp-upload-complete'));findDuplicates(uploaded,scanId)}
  };
 })();
