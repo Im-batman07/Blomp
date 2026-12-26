@@ -42,7 +42,7 @@ http.createServer(async(req,res)=>{try {
   if(req.method==='GET'&&url.pathname==='/api/files'){
    const prefix=url.searchParams.get('prefix')||'', marker=url.searchParams.get('marker')||'';
    if(prefix && !validName(prefix))return json(res,400,{error:'Invalid folder.'});
-   const query=new URLSearchParams({format:'json',limit:'60'});if(prefix)query.set('prefix',prefix);if(marker)query.set('marker',marker);if(url.searchParams.get('recursive')!=='1')query.set('delimiter','/');
+   const requested=Number(url.searchParams.get('limit'));const limit=Number.isInteger(requested)&&requested>=1?Math.min(requested,200):60;const query=new URLSearchParams({format:'json',limit:String(limit)});if(prefix)query.set('prefix',prefix);if(marker)query.set('marker',marker);if(url.searchParams.get('recursive')!=='1')query.set('delimiter','/');
    const up=await request(objectURL(s)+'?'+query,{method:'GET',headers:{'X-Auth-Token':s.token}});if(up.statusCode===204)return json(res,200,{items:[]});
    const raw=await collect(up,5*1024*1024);if(up.statusCode!==200)return json(res,502,{error:'Could not list files from Blomp.'});return json(res,200,{items:JSON.parse(raw)});
   }
@@ -85,3 +85,4 @@ http.createServer(async(req,res)=>{try {
  res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",'Referrer-Policy':'no-referrer','Cache-Control':'no-cache'});fs.createReadStream(file).pipe(res);
  }catch(err){console.error('Request failed:',err.message);if(!res.headersSent)json(res,500,{error:'Something went wrong. Please try again.'});else res.destroy();}
 }).listen(PORT,'0.0.0.0',()=>console.log(`Blomp Pocket running on port ${PORT}`));
+
