@@ -64,7 +64,7 @@
      for(const item of candidates)if(item.name!==entry.destination&&Number(item.bytes)===entry.file.size)matches.push({uploaded:entry.destination,existing:item.name,etag:String(item.hash||'').replace(/^"|"$/g,'').toLowerCase(),uploadedTag:String(byPath.get(entry.destination)?.hash||'').replace(/^"|"$/g,'').toLowerCase()});
     }
    }else{
-    const groups=new Map();for(const item of all){if(!item.name||item.name.endsWith('/')||item.name.startsWith('.blomp-pocket-segments/'))continue;const tag=String(item.hash||'').replace(/^"|"$/g,'').toLowerCase(),bytes=Number(item.bytes);if(!/^[a-f0-9]{32}$/.test(tag)||!Number.isSafeInteger(bytes)||bytes<0)continue;const key=tag+':'+bytes;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item.name)}
+    const groups=new Map();for(const item of all){if(!item.name||item.name.endsWith('/')||(item.name.startsWith('.blomp-pocket-segments/')||item.name.startsWith('.blomp-pocket-data/')))continue;const tag=String(item.hash||'').replace(/^"|"$/g,'').toLowerCase(),bytes=Number(item.bytes);if(!/^[a-f0-9]{32}$/.test(tag)||!Number.isSafeInteger(bytes)||bytes<0)continue;const key=tag+':'+bytes;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item.name)}
     for(const [key,names] of groups)if(names.length>1){const tag=key.split(':')[0];for(const name of names.slice(1))matches.push({uploaded:name,existing:names[0],etag:tag,uploadedTag:tag})}
    }
    const status=e('duplicate-summary');status.classList.remove('hidden');
