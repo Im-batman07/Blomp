@@ -1,7 +1,7 @@
 'use strict';
 (() => {
  const e=id=>document.getElementById(id);let queue=[],review=[],checking=false,reviewTarget='',occupied=new Set(),failures=[];
- const maxSimple=95*1024**2,maxZip=20*1024**3;
+ const maxSimple=95*1024**2,maxZip=1000*95*1024**2;
  const local=location.hostname==='localhost'||location.hostname==='127.0.0.1';
  function renderQueue(){
   const names=new Set();for(const entry of queue){names.add(entry.path.split('/')[0]);if(names.size>=4)break}const label=[...names].slice(0,3).join(', ')+(names.size>3?' …':'');
@@ -35,10 +35,10 @@
  function sendPart(blob,ticket,i,onProgress,signal){return new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('PUT','/api/large/part?index='+i);x.setRequestHeader('X-Upload-Ticket',ticket);x.setRequestHeader('Content-Type','application/octet-stream');x.upload.onprogress=event=>{if(event.lengthComputable)onProgress(event.loaded)};if(signal?.aborted){reject(new DOMException('Upload stopped','AbortError'));return}const abort=()=>x.abort();signal?.addEventListener('abort',abort,{once:true});x.onloadend=()=>signal?.removeEventListener('abort',abort);x.onabort=()=>reject(new DOMException('Upload stopped','AbortError'));x.onload=()=>{let d={};try{d=JSON.parse(x.responseText)}catch{}if(x.status<200||x.status>=300){const error=Error(d.error||'Part upload failed');error.status=x.status;reject(error)}else if(typeof d.etag==='string')resolve(d.etag);else reject(Error('Unexpected server response'))};x.onerror=()=>reject(new TypeError('Network interrupted'));x.ontimeout=()=>reject(new TypeError('Network timed out'));x.send(blob)})}
  function meter(file,row){const start=Date.now(),detail=row.querySelector('small'),bar=row.querySelector('progress');return loaded=>{const elapsed=(Date.now()-start)/1000,rate=elapsed>0?loaded/elapsed:0,remaining=rate>0?Math.ceil((file.size-loaded)/rate):0;bar.value=file.size?loaded/file.size*100:0;detail.textContent=' '+Math.round(bar.value)+'% · '+(rate?size(rate)+'/s':'Calculating speed')+' · '+(rate?'about '+(remaining>=60?Math.ceil(remaining/60)+' min':remaining+' sec')+' left':'calculating time')}}
  async function uploadZip(file,destination,row,signal,report,state,checkpoint=async()=>{}){
-  if(local)throw Error('Large ZIP upload is available on the Cloudflare app only.');if(file.size>maxZip)throw Error('ZIP exceeds 20 GiB.');
-  const detail=row.querySelector('small');if(!state.start)state.start=await retry(()=>api('/api/large/init',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:destination,size:file.size}),signal}),detail,'ZIP upload',signal);
+  if(local)throw Error('Large-file upload is available on the Cloudflare app only.');if(file.size>maxZip)throw Error('This file exceeds the current upload limit of 95,000 MiB.');
+  const detail=row.querySelector('small');if(!state.start)state.start=await retry(()=>api('/api/large/init',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:destination,size:file.size,type:file.type||''}),signal}),detail,'file upload',signal);
   await checkpoint();const start=state.start;for(let i=state.etags.length;i<start.parts;i++){const offset=i*start.partSize,chunk=file.slice(offset,Math.min(offset+start.partSize,file.size));const etag=await retry(()=>sendPart(chunk,start.ticket,i,loaded=>report(offset+loaded),signal),detail,'part '+(i+1),signal);state.etags.push(etag);await checkpoint();report(Math.min(file.size,offset+chunk.size))}
-  detail.textContent=' Assembling ZIP in Blomp…';await retry(()=>api('/api/large/finish',{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Ticket':start.ticket},body:JSON.stringify({etags:state.etags}),signal}),detail,'ZIP assembly',signal)
+  detail.textContent=' Assembling file in Blomp…';await retry(()=>api('/api/large/finish',{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Ticket':start.ticket},body:JSON.stringify({etags:state.etags}),signal}),detail,'file assembly',signal)
  }
  window.addEventListener('beforeunload',event=>{if(window.blompUploading){event.preventDefault();event.returnValue=''}});
  let scanGeneration=0;
@@ -166,7 +166,7 @@
   const detail=document.createElement('small'),dummy={querySelector:()=>detail};
   try{
    for(let attempt=0;;attempt++){
-    try{if(file.size>maxSimple){if(!file.name.toLowerCase().endsWith('.zip'))throw Error('Files over 95 MiB must be ZIP archives.');entry.zip ||= {start:null,etags:[]};await uploadZip(file,entry.destination,dummy,s.controller.signal,report,entry.zip,()=>checkpoint(s,[entry]))}else{entry.uploadId ||= crypto.randomUUID();entry.attempts ||= 0;await retry(()=>upload(file,entry.destination,dummy,'',entry.uploadId,s.controller.signal,report,entry.attempts++>0),detail,'file upload',s.controller.signal)}break}
+    try{if(file.size>maxSimple){entry.zip ||= {start:null,etags:[]};await uploadZip(file,entry.destination,dummy,s.controller.signal,report,entry.zip,()=>checkpoint(s,[entry]))}else{entry.uploadId ||= crypto.randomUUID();entry.attempts ||= 0;await retry(()=>upload(file,entry.destination,dummy,'',entry.uploadId,s.controller.signal,report,entry.attempts++>0),detail,'file upload',s.controller.signal)}break}
     catch(err){
      if(err.status!==409||attempt>=100||s.controller.signal.aborted)throw err;
      if(entry.mode==='replace'){
