@@ -55,3 +55,7 @@ Upload speed and time are estimates for the current file, based on bytes sent an
 ## Importing photos
 
 Photos → Import photos adds chosen image files to the existing upload queue; the user must press Upload. Google Photos and Playbook can only be selected if the device exposes them in its file picker; otherwise download the originals and choose those files. Direct account integration is not configured. Direct HTTPS image links may also be added, if the origin permits cross-origin requests and does not redirect. Sharing and album pages are not image files. Browser link imports are limited to 512 MiB per image and do not support refresh recovery; device-selected files follow the usual upload limits. Nothing is sent to Blomp until Upload is pressed.
+
+## Photo and video pages
+
+The app reads storage metadata before showing media so newest ordering can include files from every folder. Storage supplies last-modified timestamps, which usually reflect upload time but can change later; they are not a guaranteed original upload date. Photos show 20 at a time and videos show 10. Load more reveals the next batch; the next batch's previews are preloaded in the background when available and pause for uploads. People scans retain their explicit consent, progress and sync-conflict choices in the compact People view.
