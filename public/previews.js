@@ -18,6 +18,7 @@
  async function load(img,item){if(!img.isConnected)return;try{const blob=await get(item,img);if(!img.isConnected)return;const url=URL.createObjectURL(blob);img.onload=()=>URL.revokeObjectURL(url);img.onerror=()=>{URL.revokeObjectURL(url);img.alt='Preview unavailable'};img.src=url}catch{if(img.isConnected)img.alt='Preview unavailable'}}
  function bind(img,item,lazy=true){img.alt='Loading preview';img.decoding='async';img._previewItem=item;if(lazy&&observer)observer.observe(img);else load(img,item)}
  function prime(file,name){if(!/^image\/(jpeg|png|gif|webp|avif)$/i.test(file.type)&&!/\.(jpe?g|png|gif|webp|avif)$/i.test(file.name))return;const k=key(name);pending.set(k,{size:file.size,file});if(pending.size>100)pending.delete(pending.keys().next().value)}
- window.BlompPreviews={bind,prime,signature};
+ function prefetch(item){if(window.blompUploading)return;const below={getBoundingClientRect:()=>({top:(window.innerHeight||800)*10,bottom:(window.innerHeight||800)*10+1})};get(item,below).catch(()=>{})}
+ window.BlompPreviews={bind,prime,prefetch,signature};
 })();
 
