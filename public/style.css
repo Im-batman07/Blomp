@@ -23,3 +23,5 @@
 .people-actions label{display:flex;align-items:center;gap:8px;font-size:13px}.people-actions select{max-width:min(230px,65vw);padding:8px;border:1px solid #cbd5e5;border-radius:8px;background:#fff;color:#263750}html[data-theme="dark"] .people-actions select{background:#101a2b;border-color:#405474;color:#eef3ff}
 
 .people-suggestions{display:grid;gap:8px;margin:16px auto;max-width:680px;text-align:left}.people-suggestion{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px;border:1px solid #405474;border-radius:10px}.people-suggestion>span{display:flex;align-items:center;gap:6px;flex:1 1 160px;font-size:12px}.people-suggestion img{width:42px;height:42px;border-radius:50%;object-fit:cover}.people-suggestion button{font-size:12px}
+
+#people-name-conflict{width:min(600px,calc(100vw - 32px))}.people-name-option{display:flex;align-items:center;gap:10px;padding:8px}.people-name-option img{width:48px;height:48px;border-radius:50%;object-fit:cover}#people-suggestions-details summary{cursor:pointer;margin:12px 0;font-weight:600}
