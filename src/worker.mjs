@@ -92,7 +92,7 @@ export default {async fetch(req,env){try{
    if(!replace&&uploadId&&len!==null){const exists=await upstream(objectURL(s,n),{method:'HEAD',headers:auth});if(alreadySaved(exists))return json(200,{ok:true});if(!exists.ok&&exists.status!==404)return json(502,{error:'Could not check the uploaded file.'})}
    return json(409,{error:'The existing file changed or the destination is already occupied.'});
   }
-  return r.ok?json(200,{ok:true}):json(502,{error:`Blomp rejected the upload (HTTP ${r.status}).`});
+  return r.ok?json(200,{ok:true}):json(r.status>=400&&r.status<500?r.status:502,{error:`Blomp rejected the upload (HTTP ${r.status}).`});
  }
  return json(404,{error:'Not found.'});
  }catch(e){if(e instanceof RequestError)return json(e.status,{error:e.message});if(e?.name==='TimeoutError'||e?.name==='AbortError')return json(504,{error:'Blomp took too long to respond. Please try again.'});console.error('Blomp request failed');return json(502,{error:'Connection failed. Please try again.'})}}
