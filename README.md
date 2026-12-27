@@ -51,3 +51,7 @@ Before each batch is uploaded, the app lists stored files and compares each inco
 
 Upload speed and time are estimates for the current file, based on bytes sent and elapsed time. Stop cancels the active browser request and stops the rest of the queue, but Blomp may have completed an in-flight request. Folder deletion lists and deletes its contained objects one by one; progress is by object count, not bytes, and stop takes effect between requests. Bulk archive deletion cannot be interrupted once Blomp accepts it. Already deleted files cannot be recovered by the app. Verify the result in Blomp after stopping or any error.
 
+
+## Importing photos
+
+Photos → Import photos adds chosen image files to the existing upload queue; the user must press Upload. Google Photos and Playbook can only be selected if the device exposes them in its file picker; otherwise download the originals and choose those files. Direct account integration is not configured. Direct HTTPS image links may also be added, if the origin permits cross-origin requests and does not redirect. Sharing and album pages are not image files. Browser link imports are limited to 512 MiB per image and do not support refresh recovery; device-selected files follow the usual upload limits. Nothing is sent to Blomp until Upload is pressed.
