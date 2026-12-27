@@ -14,8 +14,8 @@
   const q=new URLSearchParams({recursive:'1',prefix:path,limit:'1'}),result=await api('/api/files?'+q);
   if(!Array.isArray(result.items))throw Error('Could not check the destination folder.');return result.items.some(x=>(x.name||x.subdir||'').startsWith(path));
  }
- function chooseFolderAction(path){return new Promise(resolve=>{const dialog=e('folder-conflict');e('folder-conflict-message').textContent='“'+path+'” already exists. Rename creates a different folder. Replace changes matching files and keeps other existing files. Merge keeps different files and may permanently delete verified duplicate copies uploaded in this merge.';let settled=false;const onCancel=event=>{event.preventDefault();finish('cancel')};const finish=value=>{if(settled)return;settled=true;dialog.removeEventListener('cancel',onCancel);dialog.close();resolve(value)};e('folder-rename').onclick=()=>finish('rename');e('folder-replace').onclick=()=>finish('replace');e('folder-merge').onclick=()=>finish('merge');e('folder-cancel').onclick=()=>finish('cancel');dialog.addEventListener('cancel',onCancel);dialog.showModal()})}
- async function folderChoice(target,original){let root=original,mode='new';while(await folderExists(target,root)){const action=await chooseFolderAction(target+root+'/');if(action==='cancel')return null;if(action==='rename'){const value=prompt('Enter a new folder name:',root+' (copy)');if(value===null)return null;const name=value.trim();if(!name||name.includes('/')||name.includes('\\')||name==='.'||name==='..'){message('Enter a valid folder name.');return null}root=name;continue}if(action==='replace'&&!confirm('Replace matching files in “'+target+root+'/”? Previous versions may not be recoverable; other existing files will be kept.'))return null;if(action==='merge'&&!confirm('Merge into “'+target+root+'/”? Newly uploaded copies verified to be identical may be permanently deleted; one copy will be kept.'))return null;mode=action;break}return {root,mode}}
+ function chooseFolderAction(path){return new Promise(resolve=>{const dialog=e('folder-conflict');e('folder-conflict-message').textContent='“'+path+'” already exists. Rename creates a different folder. Replace changes matching files and keeps other existing files. Merge keeps different files and skips files verified to be identical.';let settled=false;const onCancel=event=>{event.preventDefault();finish('cancel')};const finish=value=>{if(settled)return;settled=true;dialog.removeEventListener('cancel',onCancel);dialog.close();resolve(value)};e('folder-rename').onclick=()=>finish('rename');e('folder-replace').onclick=()=>finish('replace');e('folder-merge').onclick=()=>finish('merge');e('folder-cancel').onclick=()=>finish('cancel');dialog.addEventListener('cancel',onCancel);dialog.showModal()})}
+ async function folderChoice(target,original){let root=original,mode='new';while(await folderExists(target,root)){const action=await chooseFolderAction(target+root+'/');if(action==='cancel')return null;if(action==='rename'){const value=prompt('Enter a new folder name:',root+' (copy)');if(value===null)return null;const name=value.trim();if(!name||name.includes('/')||name.includes('\\')||name==='.'||name==='..'){message('Enter a valid folder name.');return null}root=name;continue}if(action==='replace'&&!confirm('Replace matching files in “'+target+root+'/”? Previous versions may not be recoverable; other existing files will be kept.'))return null;if(action==='merge'&&!confirm('Merge into “'+target+root+'/”? Identical files will be skipped; different files will be kept.'))return null;mode=action;break}return {root,mode}}
  function addRecords(records,target,choice,original){for(const record of records){let path=record.path;if(choice&&original&&path.startsWith(original+'/'))path=choice.root+path.slice(original.length);queue.push({file:record.file,handle:record.handle||null,permissionHandle:record.permissionHandle||record.handle||null,permissionKey:record.permissionKey||null,path,target,mode:choice?.mode||'new'})}renderQueue()}
  async function addFiles(input,isFolder){
   const files=Array.from(input.files),target=view==='files'?prefix:'';input.value='';if(!files.length)return;const root=isFolder?files[0].webkitRelativePath?.split('/')[0]:null;
@@ -153,7 +153,7 @@
  function updateSession(s){
   const now=Date.now(),paused=s.pauseState!=='running',elapsed=(now-s.started-s.pausedMs-(paused?now-s.pausedAt:0))/1000,rate=elapsed>0?Math.max(0,s.doneBytes-(s.rateBase||0))/elapsed:0,left=rate>0?Math.max(0,Math.ceil((s.totalBytes-s.doneBytes)/rate)):0;
   s.bar.value=s.totalBytes?Math.min(100,s.doneBytes/s.totalBytes*100):0;
-  s.info.textContent=`${s.success} / ${s.entries.length} uploaded · ${Math.round(s.bar.value)}% · ${paused?'Paused':rate?size(rate)+'/s':'Calculating speed'} · ${paused?'Press Start uploads to continue':rate?'about '+(left>=60?Math.ceil(left/60)+' min':left+' sec')+' left':'calculating time'}${s.skipped?' · '+s.skipped+' identical skipped':''}${s.failed?' · '+s.failed+' failed':''}`;
+  s.info.textContent=`${s.success} / ${s.entries.length} ${s.skipped?'processed':'uploaded'} · ${Math.round(s.bar.value)}% · ${paused?'Paused':rate?size(rate)+'/s':'Calculating speed'} · ${paused?'Press Start uploads to continue':rate?'about '+(left>=60?Math.ceil(left/60)+' min':left+' sec')+' left':'calculating time'}${s.skipped?' · '+s.skipped+' identical skipped':''}${s.failed?' · '+s.failed+' failed':''}`;
  }
  async function existingFile(name){const q=new URLSearchParams({recursive:'1',prefix:name,limit:'1'}),page=(await api('/api/files?'+q)).items;if(!Array.isArray(page))throw Error('Could not check the existing file.');const item=page.find(x=>x.name===name),etag=String(item?.hash||'').replace(/^"|"$/g,'');if(!item||!/^[a-f0-9]{32}$/i.test(etag))throw Error('Existing file could not be verified.');return {item,etag}}
  async function sameContent(file,name,etag,signal){
@@ -188,18 +188,6 @@
   }
   schedulePending(s);updateSession(s);
  }
- async function cleanupMergedCopies(s){
-  const groups=new Map();for(const item of s.uploaded){if(item.mode!=='merge'||!item.root)continue;if(!groups.has(item.root))groups.set(item.root,[]);groups.get(item.root).push(item)}
-  if(!groups.size||s.cancelled)return;const notice=e('duplicate-summary');notice.classList.remove('hidden');notice.textContent='Verifying merged copies…';let removed=0,unverified=0;const controller=new AbortController(),abortCleanup=()=>controller.abort();window.addEventListener('blomp-upload-start',abortCleanup,{once:true});try{
-  for(const [root,uploaded] of groups){if(s.scanId!==scanGeneration||window.blompUploading)break;let marker='',files=[];
-   try{do{if(s.scanId!==scanGeneration||window.blompUploading)return;const q=new URLSearchParams({recursive:'1',prefix:root,limit:'200'});if(marker)q.set('marker',marker);const page=(await api('/api/files?'+q,{signal:controller.signal})).items;if(!Array.isArray(page))throw Error('Could not list merged files');files.push(...page);const next=page.length===200?(page.at(-1).name||page.at(-1).subdir):'';if(next&&next===marker)throw Error('Listing did not advance');marker=next}while(marker);
-    const uploadedNames=new Set(uploaded.map(x=>x.destination)),byHash=new Map();for(const f of files){if(!f.name||f.name.endsWith('/'))continue;const tag=String(f.hash||'').replace(/^"|"$/g,'').toLowerCase(),bytes=Number(f.bytes);if(!/^[a-f0-9]{32}$/.test(tag)||!Number.isSafeInteger(bytes)||bytes<0)continue;const key=tag+':'+bytes;if(!byHash.has(key))byHash.set(key,[]);byHash.get(key).push(f.name)}
-    for(const [key,names] of byHash){if(names.length<2)continue;const keep=names.find(name=>!uploadedNames.has(name))||names[0];for(const name of names){if(name===keep||!uploadedNames.has(name))continue;if(s.scanId!==scanGeneration||window.blompUploading)return;try{const item=uploaded.find(x=>x.destination===name),etag=key.split(':')[0];if(!item?.file||typeof item.file.slice!=='function'||!await sameContent(item.file,name,etag,controller.signal)||!await sameContent(item.file,keep,etag,controller.signal)){unverified++;continue}if(s.scanId!==scanGeneration||window.blompUploading)return;await post('/api/duplicates/delete',{name,keep,etag});removed++;s.uploaded=s.uploaded.filter(x=>x.destination!==name)}catch{unverified++}}}
-   }catch{unverified++}
-  }
-  s.mergeSummary=`Merge: ${removed} verified duplicate copies removed${unverified?'; '+unverified+' could not be checked or removed and were kept':''}.`;notice.textContent=s.mergeSummary;
-  }finally{window.removeEventListener('blomp-upload-start',abortCleanup)}
- }
  function renderFailures(){
   const account=e('account').textContent.trim().toLowerCase(),items=failures.filter(x=>x.account===account),box=e('upload-failures'),root=e('failed-files');box.classList.toggle('hidden',!items.length);root.replaceChildren();
   for(const item of items){const row=document.createElement('div');row.className='duplicate-row';const name=document.createElement('strong'),reason=document.createElement('small'),button=document.createElement('button');name.textContent=item.entry.target+item.entry.path;reason.textContent='Reason: '+item.entry.error;button.type='button';button.className='secondary';button.textContent='Upload anyway';button.onclick=()=>retryFailures([item]);row.append(name,reason,button);root.append(row)}
@@ -208,7 +196,7 @@
   if(window.blompScanning){message('Stop the people scan before uploading.');return}
   if(session?.recovery&&items.some(x=>!x.entry.handle)){message('These files cannot be added to a recoverable upload. Finish that upload first.');return}
   try{for(const {entry} of items){if(typeof entry.file.slice==='function')continue;const h=entry.handle,permissionHandle=entry.permissionHandle||h;if(!h||!permissionHandle)throw Error('Select the original file again: '+entry.path);let permission=await permissionHandle.queryPermission({mode:'read'});if(permission!=='granted')permission=await permissionHandle.requestPermission({mode:'read'});if(permission!=='granted')throw Error('File access was not granted: '+entry.path);const file=await h.getFile();if(file.size!==entry.file.size||file.lastModified!==entry.file.lastModified)throw Error('The original file changed: '+entry.path);entry.file=file}}catch(err){message('Cannot retry: '+err.message);return}
-  const selected=items.map(({entry})=>({...entry,status:'waiting',error:'',ready:false,loaded:entry.zip?.start?Math.min(entry.file.size,entry.zip.etags.length*entry.zip.start.partSize):0,retryFailure:true}));
+  const selected=items.map(({entry})=>({...entry,status:'waiting',error:'',ready:false,prechecked:true,loaded:entry.zip?.start?Math.min(entry.file.size,entry.zip.etags.length*entry.zip.start.partSize):0,retryFailure:true}));
   failures=failures.filter(x=>!items.includes(x));renderFailures();await startEntries(selected);
  }
  e('retry-failed').onclick=()=>retryFailures(failures.filter(x=>x.account===e('account').textContent.trim().toLowerCase()));
@@ -216,18 +204,35 @@
   if(session!==s||s.finishing)return;s.finishing=true;session=null;if(s.recovery)try{await window.UploadJournal.clear(s.account,s.id)}catch{}window.blompUploading=false;window.dispatchEvent(new Event('blomp-upload-idle'));e('stop-upload').disabled=true;e('cancel-upload').classList.add('hidden');e('upload-recovery-status').textContent='';e('upload-current').textContent='';e('logout').disabled=false;
   for(const entry of s.entries)if(entry.status==='failed')failures.push({account:s.account,entry});renderFailures();
   updateSession(s);if(s.errors.length)s.info.textContent+=' · '+s.errors.slice(0,3).join('; ')+(s.errors.length>3?' …':'');
-  const summary=`${s.success} of ${s.entries.length} files uploaded${s.failed?'; '+s.failed+' failed':''}${s.cancelled?' (cancelled)':''}.`;
-  message(summary);e('upload-complete-title').textContent=s.cancelled?'Upload cancelled':s.failed?'Upload finished with errors':'Upload complete';e('upload-complete-message').textContent=summary+(s.failed?' See Failed files below for each reason and retry options.':'');
+  const summary=`${s.success-(s.skipped||0)} of ${s.entries.length} files uploaded${s.failed?'; '+s.failed+' failed':''}${s.cancelled?' (cancelled)':''}.`;
+  message(summary);e('upload-complete-title').textContent=s.cancelled?'Upload cancelled':s.failed?'Upload finished with errors':'Upload complete';e('upload-complete-message').textContent=summary+(s.skipped?' '+s.skipped+' identical file(s) skipped.':'')+(s.failed?' See Failed files below for each reason and retry options.':'');
   e('upload-complete').showModal();
-  try{await refresh();usage();if(s.success)window.dispatchEvent(new Event('blomp-upload-complete'));await cleanupMergedCopies(s);findDuplicates(s.uploaded,s.scanId,s.mergeSummary)}finally{s.resolve()}
+  try{await refresh();usage();if(s.success)window.dispatchEvent(new Event('blomp-upload-complete'));}finally{s.resolve()}
+ }
+ async function preflight(s,entries){
+  const signal=s.controller.signal;
+  try{
+   e('upload-current').textContent='Checking for identical files before upload…';let marker='',all=[];
+   do{const q=new URLSearchParams({recursive:'1',limit:'200'});if(marker)q.set('marker',marker);const page=(await api('/api/files?'+q,{signal})).items;if(!Array.isArray(page))throw Error('Could not read the storage file list.');all.push(...page);const next=page.length===200?(page.at(-1).name||page.at(-1).subdir):'';if(next&&next===marker)throw Error('Storage listing did not advance.');marker=next}while(marker&&!signal.aborted);
+   if(signal.aborted)throw new DOMException('Upload stopped','AbortError');
+   const sizes=DuplicateCore.index(all).sizes;let nextEntry=0,checked=0;
+   async function check(){for(;;){const i=nextEntry++;if(i>=entries.length||signal.aborted)return;const entry=entries[i];try{
+    let identical=false;for(const candidate of sizes.get(entry.file.size)||[]){if(signal.aborted)throw new DOMException('Upload stopped','AbortError');const tag=String(candidate.hash||'').replace(/^"|"$/g,'');if(!/^[a-f0-9]{32}$/i.test(tag))throw Error('A same-size stored file could not be verified: '+candidate.name);if(await sameContent(entry.file,candidate.name,tag,signal)){identical=true;break}}
+    if(signal.aborted)return;entry.prechecked=true;if(identical){entry.status='done';entry.skipped=true;s.doneBytes+=entry.file.size-(entry.loaded||0);entry.loaded=entry.file.size;s.success++;s.skipped=(s.skipped||0)+1}await checkpoint(s,[entry]);
+   }catch(err){if(signal.aborted||s.pauseState!=='running'||s.cancelled)return;entry.status='failed';entry.error='Identical-file check failed: '+(err.message||'Unknown error');s.failed++;s.errors.push(entry.path+': '+entry.error);try{await checkpoint(s,[entry])}catch{}}
+   checked++;e('upload-current').textContent='Checking for identical files: '+checked+' / '+entries.length;updateSession(s);schedulePending(s)}}
+   await Promise.all(Array.from({length:Math.min(4,entries.length)},check));
+  }catch(err){if(!signal.aborted&&s.pauseState==='running'&&!s.cancelled){for(const entry of entries){if(entry.status==='done'||entry.status==='failed')continue;entry.status='failed';entry.error='Identical-file check failed: '+(err.message||'Unknown error');s.failed++;s.errors.push(entry.path+': '+entry.error);try{await checkpoint(s,[entry])}catch{}}}}
+  finally{s.preflighting=false;if(session===s){e('upload-current').textContent='';schedulePending(s);updateSession(s);pump(s)}}
  }
  function pump(s){
-  if(session!==s)return;
+  if(session!==s||s.preflighting)return;
   if(s.cancelled){if(s.active===0)finish(s);return}
   if(s.pauseState!=='running'){
    if(s.active===0){s.pauseState='paused';e('stop-upload').disabled=false;e('stop-upload').textContent='Start uploads';updateSession(s);message('Uploads paused. Press Start uploads to continue. Keep this page open.')}
    return;
   }
+  const unchecked=s.entries.filter(x=>x.ready!==false&&x.status!=='done'&&x.status!=='failed'&&!x.prechecked);if(unchecked.length){s.preflighting=true;preflight(s,unchecked);return}
   while(s.next<s.entries.length&&s.entries[s.next].ready!==false){const entry=s.entries[s.next++];if(entry.status!=='done'&&entry.status!=='failed')s.retryQueue.push(entry)}
   while(s.active<concurrency&&s.retryQueue.length){
    const i=s.retryQueue.findIndex(x=>!s.inflightNames.has(x.target+x.path));if(i<0)break;
@@ -238,7 +243,7 @@
  }
  function createSession(){
   const root=e('upload-list');root.replaceChildren();const row=document.createElement('div');row.className='upload-row';const info=document.createElement('small'),bar=document.createElement('progress');bar.max=100;bar.value=0;row.append(info,bar);root.append(row);
-  const s={id:crypto.randomUUID(),account:e('account').textContent.trim().toLowerCase(),recovery:false,journalInitialized:false,restored:false,scanId:++scanGeneration,controller:new AbortController(),entries:[],retryQueue:[],inflightNames:new Set(),activeEntries:new Set(),used:new Set(),uploaded:[],errors:[],info,bar,active:0,next:0,success:0,failed:0,totalBytes:0,doneBytes:0,started:Date.now(),pausedAt:0,pausedMs:0,pauseState:'running',cancelled:false,finishing:false};
+  const s={id:crypto.randomUUID(),account:e('account').textContent.trim().toLowerCase(),recovery:false,journalInitialized:false,restored:false,scanId:++scanGeneration,controller:new AbortController(),entries:[],retryQueue:[],inflightNames:new Set(),activeEntries:new Set(),used:new Set(),uploaded:[],errors:[],info,bar,active:0,next:0,success:0,failed:0,totalBytes:0,doneBytes:0,started:Date.now(),pausedAt:0,pausedMs:0,pauseState:'running',cancelled:false,finishing:false,preflighting:false};
   s.completion=new Promise(resolve=>{s.resolve=resolve});window.blompUploading=true;window.dispatchEvent(new Event('blomp-upload-start'));e('logout').disabled=true;e('uploads').classList.remove('hidden');e('duplicate-summary').classList.add('hidden');e('duplicate-view').classList.add('hidden');e('duplicate-delete-open').classList.add('hidden');const toggle=e('stop-upload');toggle.disabled=false;toggle.textContent='Stop uploads';e('cancel-upload').classList.remove('hidden');
   toggle.onclick=async()=>{if(session!==s||s.cancelled)return;if(s.pauseState==='running'){s.pauseState='pausing';s.pausedAt=Date.now();toggle.disabled=true;toggle.textContent='Pausing…';s.controller.abort();message('Pausing uploads…');pump(s)}else if(s.pauseState==='paused'){await resumeSession(s,true)}};
   e('cancel-upload').onclick=()=>{if(session!==s||s.cancelled||!confirm('Cancel all remaining uploads? Completed files stay in Blomp; active files may already have been saved.'))return;s.cancelled=true;s.controller.abort();toggle.disabled=true;e('cancel-upload').disabled=true;message('Cancelling remaining uploads…');pump(s)};e('cancel-upload').disabled=false;return s;
