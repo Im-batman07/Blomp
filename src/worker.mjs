@@ -1,3 +1,4 @@
+import {handleDriveTransfer} from './drive-transfer.mjs';
 const PAGE = 60, MAX_BYTES = 95 * 1024 * 1024, PEOPLE_PATH = '.blomp-pocket-data/people-index-v1.json', PEOPLE_LIMIT = 20 * 1024 * 1024;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const json = (status, payload, headers={}) => new Response(JSON.stringify(payload), {status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
@@ -29,6 +30,7 @@ export default {async fetch(req,env){try{
  if(req.method==='POST'&&url.pathname==='/api/logout')return json(200,{ok:true},{'Set-Cookie':cookie('',0)});
  const s=await unseal(req,env.SESSION_SECRET);if(!s)return json(401,{error:'Please sign in again.'});
  const auth={'X-Auth-Token':s.token};
+ if(req.method==='POST'&&['/api/drive/copy','/api/drive/compare','/api/drive/part'].includes(url.pathname))return handleDriveTransfer(req,{session:s,secret:env.SESSION_SECRET,unseal,upstream,objectURL,validName,body,json,maxBytes:MAX_BYTES});
  if(req.method==='GET'&&url.pathname==='/api/session')return json(200,{email:s.email});
  if(url.pathname==='/api/people-index'&&req.method==='GET'){
   const r=await upstream(objectURL(s,PEOPLE_PATH),{headers:auth});if(r.status===404)return json(200,{index:null,etag:null});if(!r.ok)return json(r.status===401?401:502,{error:'Could not load the online People index.'});const etag=(r.headers.get('etag')||'').replace(/^"|"$/g,'');if(!/^[a-f0-9]{32}$/i.test(etag))return json(502,{error:'Online People index has no usable version.'});let value;try{value=await body(r,PEOPLE_LIMIT)}catch{return json(502,{error:'Online People index is invalid or too large.'})}if(!value||!Array.isArray(value.groups)||!value.scanned||typeof value.scanned!=='object'||Array.isArray(value.scanned))return json(502,{error:'Online People index is invalid.'});return json(200,{index:value,etag});
