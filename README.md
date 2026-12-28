@@ -59,3 +59,5 @@ Photos → Import photos adds chosen image files to the existing upload queue; t
 ## Photo and video pages
 
 The app reads storage metadata before showing media so newest ordering can include files from every folder. Storage supplies last-modified timestamps, which usually reflect upload time but can change later; they are not a guaranteed original upload date. Photos show 20 at a time and videos show 10. Load more reveals the next batch; the next batch's previews are preloaded in the background when available and pause for uploads. People scans retain their explicit consent, progress and sync-conflict choices in the compact People view.
+
+After sign-in completes, the app gathers the media listing and prepares previews for the newest 20 photos and 10 videos in the background. Opening Photos or Videos reuses an in-progress or recently completed listing; its next batch is prepared after the section opens. Uploads pause this work. The in-memory list is per account, expires after five minutes, and is invalidated on logout, uploads, and in-app deletion. The first background listing may still take time on large libraries; no media preloading is awaited by login.
