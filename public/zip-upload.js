@@ -3,6 +3,9 @@
  const e=id=>document.getElementById(id);let queue=[],review=[],checking=false,reviewTarget='',occupied=new Set(),failures=[];const folderScans=new Set();
  const maxSimple=95*1024**2,maxZip=1000*95*1024**2;
  async function readUploadBlob(file,start,end,signal){return file.driveFile?await file.read(start,end,signal):file.slice(start,end)}
+ async function driveTransfer(path,file,data,signal,ticket){if(local)throw Error('Direct Google Drive transfer is available on the online app only.');if(typeof file.direct!=='function')throw Error('Reconnect Google Drive and select the folder again.');const {id,version,token}=file.direct(),headers={'Content-Type':'application/json','X-Drive-Token':token};if(ticket)headers['X-Upload-Ticket']=ticket;return api(path,{method:'POST',headers,body:JSON.stringify({id,version,size:file.size,...data}),signal})}
+ async function sendDrivePart(file,ticket,index,signal){const result=await driveTransfer('/api/drive/part',file,{index},signal,ticket);if(!/^[a-f0-9]{32}$/i.test(result.etag||''))throw Error('Unexpected server response.');return result.etag}
+
  const local=location.hostname==='localhost'||location.hostname==='127.0.0.1';
  function renderQueue(){
   const names=new Set();for(const entry of queue){names.add(entry.path.split('/')[0]);if(names.size>=4)break}const label=[...names].slice(0,3).join(', ')+(names.size>3?' …':'');
@@ -77,7 +80,7 @@
  async function uploadZip(file,destination,row,signal,report,state,checkpoint=async()=>{}){
   if(local)throw Error('Large-file upload is available on the Cloudflare app only.');if(file.size>maxZip)throw Error('This file exceeds the current upload limit of 95,000 MiB.');
   const detail=row.querySelector('small');if(!state.start)state.start=await retry(()=>api('/api/large/init',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:destination,size:file.size,type:file.type||''}),signal}),detail,'file upload',signal);
-  await checkpoint();const start=state.start;for(let i=state.etags.length;i<start.parts;i++){const offset=i*start.partSize,chunk=file.driveFile?await retry(()=>file.read(offset,Math.min(offset+start.partSize,file.size),signal),detail,'Google Drive download',signal):file.slice(offset,Math.min(offset+start.partSize,file.size));const etag=await retry(()=>sendPart(chunk,start.ticket,i,loaded=>report(offset+loaded),signal),detail,'part '+(i+1),signal);state.etags.push(etag);await checkpoint();report(Math.min(file.size,offset+chunk.size))}
+  await checkpoint();const start=state.start;for(let i=state.etags.length;i<start.parts;i++){const offset=i*start.partSize,end=Math.min(offset+start.partSize,file.size);let etag;if(file.driveFile)etag=await retry(()=>sendDrivePart(file,start.ticket,i,signal),detail,'direct Drive transfer',signal);else{const chunk=file.slice(offset,end);etag=await retry(()=>sendPart(chunk,start.ticket,i,loaded=>report(offset+loaded),signal),detail,'part '+(i+1),signal)}state.etags.push(etag);await checkpoint();report(end)}
   detail.textContent=' Assembling file in Blomp…';await retry(()=>api('/api/large/finish',{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Ticket':start.ticket},body:JSON.stringify({etags:state.etags}),signal}),detail,'file assembly',signal)
  }
  window.addEventListener('beforeunload',event=>{if(window.blompUploading){event.preventDefault();event.returnValue=''}});
@@ -197,7 +200,7 @@
  }
  async function existingFile(name){const q=new URLSearchParams({recursive:'1',prefix:name,limit:'1'}),page=(await api('/api/files?'+q)).items;if(!Array.isArray(page))throw Error('Could not check the existing file.');const item=page.find(x=>x.name===name),etag=String(item?.hash||'').replace(/^"|"$/g,'');if(!item||!/^[a-f0-9]{32}$/i.test(etag))throw Error('Existing file could not be verified.');return {item,etag}}
  async function sameContent(file,name,etag,signal){
-  if(local)throw Error('Safe merge comparison is available on the Cloudflare app only.');const response=await fetch('/api/content?name='+encodeURIComponent(name),{headers:{'If-Match':'"'+etag+'"'},signal});if(!response.ok||!response.body){const err=Error('Could not compare the existing file'+(response.status?' (HTTP '+response.status+')':'')+'.');err.status=response.status;throw err}
+  if(local)throw Error('Safe merge comparison is available on the Cloudflare app only.');if(file.driveFile){const step=2*1024*1024;for(let start=0;;start+=step){const end=Math.min(file.size,start+step);if((await driveTransfer('/api/drive/compare',file,{name,etag,start,end},signal)).identical!==true)return false;if(end===file.size)return true}}const response=await fetch('/api/content?name='+encodeURIComponent(name),{headers:{'If-Match':'"'+etag+'"'},signal});if(!response.ok||!response.body){const err=Error('Could not compare the existing file'+(response.status?' (HTTP '+response.status+')':'')+'.');err.status=response.status;throw err}
   const reader=response.body.getReader();let offset=0,cache=null,cacheStart=0;try{for(;;){const {done,value}=await reader.read();if(done)break;if(offset+value.length>file.size){await reader.cancel();return false}let i=0;while(i<value.length){const pos=offset+i;if(!cache||pos<cacheStart||pos>=cacheStart+cache.length){cacheStart=pos;const end=Math.min(file.size,pos+(file.driveFile?4*1024*1024:value.length-i));cache=new Uint8Array(await (await readUploadBlob(file,pos,end,signal)).arrayBuffer())}const n=Math.min(value.length-i,cache.length-(pos-cacheStart));if(n<=0)throw Error('Could not compare file contents.');for(let j=0;j<n;j++)if(cache[pos-cacheStart+j]!==value[i+j]){await reader.cancel();return false}i+=n}offset+=value.length}return offset===file.size}finally{reader.releaseLock()}
  }
  async function transfer(s,entry){
@@ -206,13 +209,13 @@
   const detail=document.createElement('small'),dummy={querySelector:()=>detail};
   try{
    for(let attempt=0;;attempt++){
-    try{if(file.size>maxSimple){entry.zip ||= {start:null,etags:[]};await uploadZip(file,entry.destination,dummy,s.controller.signal,report,entry.zip,()=>checkpoint(s,[entry]))}else{entry.uploadId ||= crypto.randomUUID();entry.attempts ||= 0;await retry(async()=>upload(file.driveFile?await readUploadBlob(file,0,file.size,s.controller.signal):file,entry.destination,dummy,'',entry.uploadId,s.controller.signal,report,entry.attempts++>0),detail,'file upload',s.controller.signal)}break}
+    try{if(file.size>maxSimple){entry.zip ||= {start:null,etags:[]};await uploadZip(file,entry.destination,dummy,s.controller.signal,report,entry.zip,()=>checkpoint(s,[entry]))}else{entry.uploadId ||= crypto.randomUUID();entry.attempts ||= 0;await retry(async()=>{if(file.driveFile){await driveTransfer('/api/drive/copy',file,{name:entry.destination,type:file.type,uploadId:entry.uploadId},s.controller.signal);report(file.size)}else await upload(file,entry.destination,dummy,'',entry.uploadId,s.controller.signal,report,entry.attempts++>0)},detail,'file upload',s.controller.signal)}break}
     catch(err){
      if(err.status!==409||attempt>=100||s.controller.signal.aborted)throw err;
      if(entry.mode==='replace'){
       if(local||file.size>maxSimple)throw Error('Replacing this large file is not supported; the existing file was kept.');
       const {etag}=await existingFile(entry.destination);entry.uploadId=crypto.randomUUID();entry.attempts=0;await checkpoint(s,[entry]);
-      await retry(async()=>upload(file.driveFile?await readUploadBlob(file,0,file.size,s.controller.signal):file,entry.destination,dummy,etag,entry.uploadId,s.controller.signal,report,entry.attempts++>0),detail,'replacement upload',s.controller.signal);break;
+      await retry(async()=>{if(file.driveFile){await driveTransfer('/api/drive/copy',file,{name:entry.destination,type:file.type,uploadId:entry.uploadId,replace:etag},s.controller.signal);report(file.size)}else await upload(file,entry.destination,dummy,etag,entry.uploadId,s.controller.signal,report,entry.attempts++>0)},detail,'replacement upload',s.controller.signal);break;
      }
      if(entry.mode==='merge'){
       const {item,etag}=await existingFile(entry.destination);if(Number(item.bytes)===file.size&&await sameContent(file,entry.destination,etag,s.controller.signal)){report(file.size);entry.status='done';entry.skipped=true;await checkpoint(s,[entry]);s.success++;s.skipped=(s.skipped||0)+1;schedulePending(s);updateSession(s);return}
