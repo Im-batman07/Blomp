@@ -43,3 +43,27 @@ html[data-theme="dark"] .sort-menu summary,html[data-theme="dark"] .sort-menu[op
 
 #move-meter{width:100%;accent-color:#315de0}#move-dialog{width:min(560px,94vw);max-height:85vh}#move-folders{display:grid;gap:6px;max-height:40vh;overflow:auto;margin:12px 0}.move-folder-choice{justify-content:flex-start;overflow-wrap:anywhere}.move-nav{justify-content:flex-start;flex-wrap:wrap}.item[draggable=true]{cursor:grab}.item[draggable=true]:active{cursor:grabbing}#move-current{overflow-wrap:anywhere}
 #drive-auth-dialog{max-width:440px}#drive-auth-form label{display:block;margin:12px 0 6px;font-size:13px;font-weight:700}#drive-auth-form input{display:block;width:100%;padding:11px 12px;border:1px solid #aabbd3;border-radius:10px;background:transparent;color:inherit}#drive-auth-status{min-height:1em;color:inherit}
+
+
+/* Interaction motion, respecting reduced-motion preferences. */
+@media (prefers-reduced-motion: no-preference){
+ ::view-transition-old(root){animation:none}
+ ::view-transition-new(root){animation:theme-wipe .5s ease-out both}
+ @keyframes theme-wipe{from{clip-path:circle(0 at var(--theme-x,50%) var(--theme-y,50%))}to{clip-path:circle(150vmax at var(--theme-x,50%) var(--theme-y,50%))}}
+ .item,.person-card,.person-card img,.rowactions{transition:transform .22s ease,box-shadow .22s ease,opacity .22s ease}
+ .item[draggable=true]:active{transform:scale(1.025) rotate(-1deg);box-shadow:0 18px 35px #14265538}
+ .person-card:hover img,.person-card:focus-within img{transform:translateY(-4px) scale(1.06);box-shadow:0 10px 20px #14265538}
+ .person-card:hover{transform:translateY(-2px)}
+ .motion-toast{animation:toast-in .3s ease both}.motion-toast.leaving{animation:toast-out .2s ease both}
+ @keyframes toast-in{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+ @keyframes toast-out{to{opacity:0;transform:translateY(-6px) scale(.97)}}
+ .motion-success .dialog-top:before{content:'✓';display:grid;place-items:center;color:#fff;background:#24a875;width:28px;height:28px;border-radius:50%;animation:success-pop .35s cubic-bezier(.2,1.5,.4,1) both}
+ @keyframes success-pop{from{transform:scale(0) rotate(-35deg)}to{transform:scale(1) rotate(0)}}
+ .item.motion-deleting{animation:card-collapse .22s ease forwards;pointer-events:none}
+ @keyframes card-collapse{to{opacity:0;transform:scale(.92)}}
+}
+.motion-toasts{position:fixed;z-index:1000;right:18px;bottom:18px;width:min(340px,calc(100vw - 36px));display:flex;flex-direction:column;gap:7px;pointer-events:none}
+.motion-toast{padding:12px 15px;border-radius:13px;background:#fff;color:#203254;box-shadow:0 12px 35px #14265535;border:1px solid #dce5f5;font-size:13px;overflow-wrap:anywhere}
+html[data-theme="dark"] .motion-toast{background:#263750;border-color:#405474;color:#e4eafb}
+@media(max-width:700px){.motion-toasts{bottom:90px}.item.swipe-open .rowactions{transform:translateX(-4px)}.item.swipe-open{box-shadow:0 7px 22px #14265538}}
+.motion-number-active{visibility:hidden}.motion-number,.motion-decode{position:absolute;white-space:nowrap;pointer-events:none}.motion-decode{font-size:30px;font-weight:700;line-height:1.2;letter-spacing:normal}@media(max-width:700px){.motion-decode{font-size:23px}}
